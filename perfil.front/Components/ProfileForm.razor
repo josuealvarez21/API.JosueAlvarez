@@ -1,0 +1,145 @@
+﻿@using perfil.front.Services
+@using perfil.front.Models
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.JSInterop
+@inject PerfilService PerfilService
+@inject IJSRuntime JSRuntime
+
+<div class="modal @(IsVisible ? "show d-block" : "")" tabindex="-1" role="dialog" style="background-color: rgba(0,0,0,.5);">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">@(Model.Id == 0 ? "➕ Agregar Perfil" : "✏️ Editar Perfil")</h5>
+                <button type="button" class="close btn-close" @onclick="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <EditForm Model="@Model" OnValidSubmit="HandleValidSubmit" FormName="ProfileForm">
+                <DataAnnotationsValidator />
+                <div class="modal-body">
+
+                    <div class="form-group mb-3">
+                        <label>Nombre:</label>
+                        <InputText @bind-Value="Model.Nombre" class="form-control" />
+                        <ValidationMessage For="@(() => Model.Nombre)" />
+                    </div>
+
+                    <div class="form-group mb-3">
+                        <label>Teléfono:</label>
+                        <InputText @bind-Value="Model.Tel" class="form-control" />
+                    </div>
+                    <div class="form-group mb-3">
+                        <label>Dirección:</label>
+                        <InputText @bind-Value="Model.Direccion" class="form-control" />
+                    </div>
+
+                    <div class="form-group mb-3">
+                        <label>URL de la Foto (Opcional):</label>
+                        <InputText @bind-Value="Model.FotoUrl" class="form-control" />
+                    </div>
+
+                    <div class="form-group mb-3">
+                        <label>O Subir Archivo (Opcional):</label>
+                        <InputFile OnChange="HandleFileSelection" accept="image/*" class="form-control" />
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(CurrentImageUrl))
+                    {
+                        <div class="mb-3 text-center">
+                            <img src="@CurrentImageUrl" alt="Previsualización" style="max-width: 150px; max-height: 150px; border-radius: 50%; object-fit: cover;" />
+                            <p class="text-muted small mt-1">@(Model.Id == 0 ? "Nueva imagen seleccionada." : "Imagen actual/nueva.")</p>
+                        </div>
+                    }
+
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="Close">Cancelar</button>
+                    <button type="submit" class="btn btn-primary">Guardar</button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public EventCallback OnSave { get; set; }
+
+    public JosueAlvarezDto Model { get; set; } = new JosueAlvarezDto();
+    public bool IsVisible { get; set; } = false;
+
+    private IBrowserFile? _selectedFile;
+    // Usamos ?? string.Empty para que el tag <img> no tenga un src nulo si no hay imagen
+    private string CurrentImageUrl => _selectedFile != null ? _tempImageUrl : Model.FotoUrl ?? string.Empty;
+    private string _tempImageUrl = string.Empty;
+
+    public async void Open(int id)
+    {
+        if (id > 0)
+        {
+            Model = await PerfilService.GetPerfilByIdAsync(id) ?? new JosueAlvarezDto();
+        }
+        else
+        {
+            Model = new JosueAlvarezDto();
+        }
+
+        _selectedFile = null;
+        _tempImageUrl = string.Empty;
+        IsVisible = true;
+        StateHasChanged();
+    }
+
+    private void Close()
+    {
+        IsVisible = false;
+        StateHasChanged();
+    }
+
+    private async Task HandleFileSelection(InputFileChangeEventArgs e)
+    {
+        _selectedFile = e.File;
+        _tempImageUrl = string.Empty;
+
+        if (_selectedFile != null)
+        {
+            // Lógica para forzar la carga del archivo: borra la URL si se selecciona un archivo.
+            Model.FotoUrl = string.Empty;
+
+            try
+            {
+                var resizedFile = await _selectedFile.RequestImageFileAsync("image/jpeg", 200, 200);
+                var memoryStream = new MemoryStream();
+                await resizedFile.OpenReadStream().CopyToAsync(memoryStream);
+
+                var buffer = memoryStream.ToArray();
+                _tempImageUrl = $"data:{resizedFile.ContentType};base64,{Convert.ToBase64String(buffer)}";
+            }
+            catch (Exception ex)
+            {
+                await JSRuntime.InvokeVoidAsync("alert", $"Error al previsualizar la imagen. Revise el tamaño: {ex.Message}");
+                _selectedFile = null;
+            }
+        }
+        StateHasChanged();
+    }
+
+    private async Task HandleValidSubmit()
+    {
+        // El formulario se enviará correctamente incluso si FotoUrl está vacío (gracias a la eliminación de [Required] del DTO)
+
+        // Ejecutar el servicio de guardado
+        var result = await PerfilService.SavePerfilAsync(Model, _selectedFile);
+
+        if (result != null)
+        {
+            await OnSave.InvokeAsync();
+            Close();
+        }
+        else
+        {
+            // Mensaje de error (por ejemplo, el 400 Bad Request)
+            await JSRuntime.InvokeVoidAsync("alert", "Error al guardar el perfil. El servidor rechazó la solicitud (400 Bad Request).");
+        }
+    }
+}

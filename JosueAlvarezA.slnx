@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="perfil.back/perfil.back.csproj" />
+  <Project Path="perfil.front/perfil.front.csproj" Id="5c5a3e7e-8e89-40e0-a324-9074fb975abc" />
+</Solution>

@@ -1,0 +1,6 @@
+@perfil.back_HostAddress = http://localhost:5157
+
+GET {{perfil.back_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

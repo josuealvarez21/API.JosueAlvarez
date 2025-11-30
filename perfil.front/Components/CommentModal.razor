@@ -1,0 +1,157 @@
+﻿@using perfil.front.Services
+@using perfil.front.Models
+@using Microsoft.AspNetCore.Components.Forms
+@inject PerfilService PerfilService
+@inject IJSRuntime JSRuntime
+
+<div class="modal @(IsVisible ? "show d-block" : "")" tabindex="-1" role="dialog" style="background-color: rgba(0,0,0,.5);">
+    <div class="modal-dialog modal-lg" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Comentarios para: @CurrentProfile.Nombre</h5>
+                <button type="button" class="close btn-close" @onclick="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="modal-body">
+
+                <h6>@(CurrentComment.Id == 0 ? "Añadir Comentario" : "Editar Comentario")</h6>
+                <EditForm Model="@CurrentComment" OnValidSubmit="HandleCommentSubmit">
+                    <DataAnnotationsValidator />
+                    <div class="input-group mb-3">
+                        <InputText @bind-Value="CurrentComment.Comentario" class="form-control" placeholder="Escribe tu comentario..." />
+                        <button type="submit" class="btn btn-success">
+                            @(CurrentComment.Id == 0 ? "Publicar" : "Guardar Edición")
+                        </button>
+                    </div>
+                    <ValidationMessage For="@(() => CurrentComment.Comentario)" />
+                </EditForm>
+                @if (CurrentComment.Id != 0)
+                {
+                    <button class="btn btn-sm btn-outline-secondary mb-3" @onclick="ResetCommentForm">Cancelar Edición</button>
+                }
+
+                <hr />
+
+                <h6>Lista de Comentarios</h6>
+                @if (_comentarios == null)
+                {
+                    <p><em>Cargando comentarios...</em></p>
+                }
+                else if (!_comentarios.Any())
+                {
+                    <p>Este perfil aún no tiene comentarios.</p>
+                }
+                else
+                {
+                    <ul class="list-group">
+                        @foreach (var comentario in _comentarios)
+                        {
+                            <li class="list-group-item d-flex justify-content-between align-items-center">
+                                <div>
+                                    <p class="mb-1">@comentario.Comentario</p>
+                                    <small class="text-muted">@comentario.Fecha.ToString("dd-MM-yyyy HH:mm")</small>
+                                </div>
+                                <div>
+                                    <button class="btn btn-sm btn-outline-info me-2" @onclick="() => EditComment(comentario)">
+                                        ✏️
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteComment(comentario.Id)">
+                                        🗑️
+                                    </button>
+                                </div>
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" @onclick="Close">Cerrar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    public JosueAlvarezDto CurrentProfile { get; set; } = new JosueAlvarezDto();
+    public ComentariosDto CurrentComment { get; set; } = new ComentariosDto();
+    public bool IsVisible { get; set; } = false;
+
+    private List<ComentariosDto>? _comentarios;
+
+    public async void Open(JosueAlvarezDto perfil)
+    {
+        CurrentProfile = perfil;
+        ResetCommentForm();
+        await LoadComentarios();
+        IsVisible = true;
+        StateHasChanged();
+    }
+
+    private async void Close()
+    {
+        IsVisible = false;
+        await OnClose.InvokeAsync();
+        StateHasChanged();
+    }
+
+    private async Task LoadComentarios()
+    {
+        _comentarios = await PerfilService.GetComentariosByPerfilIdAsync(CurrentProfile.Id);
+        StateHasChanged();
+    }
+
+    private async Task HandleCommentSubmit()
+    {
+        CurrentComment.JosueAlvarezId = CurrentProfile.Id;
+
+        var result = await PerfilService.SaveComentarioAsync(CurrentComment);
+
+        if (result != null)
+        {
+            await LoadComentarios();
+            ResetCommentForm();
+        }
+        else
+        {
+            await JSRuntime.InvokeVoidAsync("alert", "Error al guardar el comentario. Verifique los campos y la conexión.");
+        }
+    }
+
+    private void ResetCommentForm()
+    {
+        CurrentComment = new ComentariosDto();
+        CurrentComment.JosueAlvarezId = CurrentProfile.Id;
+    }
+
+    private void EditComment(ComentariosDto comentario)
+    {
+        CurrentComment = new ComentariosDto
+        {
+            Id = comentario.Id,
+            // CRÍTICO: Usa la propiedad 'Comentario'
+            Comentario = comentario.Comentario,
+            JosueAlvarezId = comentario.JosueAlvarezId,
+            Fecha = comentario.Fecha
+        };
+    }
+
+    private async Task DeleteComment(int id)
+    {
+        if (await JSRuntime.InvokeAsync<bool>("confirm", "¿Estás seguro de que quieres eliminar este comentario?"))
+        {
+            var success = await PerfilService.DeleteComentarioAsync(id);
+            if (success)
+            {
+                await LoadComentarios();
+            }
+            else
+            {
+                await JSRuntime.InvokeVoidAsync("alert", "Error al eliminar el comentario.");
+            }
+        }
+    }
+}
